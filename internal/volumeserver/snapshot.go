@@ -10,15 +10,10 @@ import (
 	iri "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
 )
 
-func (s *Server) convertSnapshotToIriVolumeSnapshot(snapshot *api.Snapshot) (*iri.VolumeSnapshot, error) {
+func (s *Server) convertSnapshotToIRI(snapshot *api.Snapshot) (*iri.VolumeSnapshot, error) {
 	metadata, err := api.GetObjectMetadataFromObjectID(snapshot.Metadata)
 	if err != nil {
 		return nil, fmt.Errorf("error getting iri metadata: %w", err)
-	}
-
-	spec, err := s.getIriVolumeSnapshotSource(snapshot)
-	if err != nil {
-		return nil, fmt.Errorf("error getting iri resources: %w", err)
 	}
 
 	state, err := s.getIriSnapshotState(snapshot.Status.State)
@@ -26,24 +21,21 @@ func (s *Server) convertSnapshotToIriVolumeSnapshot(snapshot *api.Snapshot) (*ir
 		return nil, fmt.Errorf("error getting iri state: %w", err)
 	}
 
-	return &iri.VolumeSnapshot{
-		Metadata: metadata,
-		Spec:     spec,
-		Status: &iri.VolumeSnapshotStatus{
-			State: state,
-			Size:  snapshot.Status.Size,
-		},
-	}, nil
-}
-
-func (s *Server) getIriVolumeSnapshotSource(snapshot *api.Snapshot) (*iri.VolumeSnapshotSpec, error) {
-	volumeID := snapshot.Source.VolumeImageID
-
-	spec := &iri.VolumeSnapshotSpec{
-		VolumeId: volumeID,
+	volumeId := snapshot.Annotations[api.SourceVolumeIDAnnotation]
+	if volumeId == "" {
+		volumeId = snapshot.Spec.ImageRef
 	}
 
-	return spec, nil
+	return &iri.VolumeSnapshot{
+		Metadata: metadata,
+		Spec: &iri.VolumeSnapshotSpec{
+			VolumeId: volumeId,
+		},
+		Status: &iri.VolumeSnapshotStatus{
+			State: state,
+			Size:  int64(snapshot.Status.Size),
+		},
+	}, nil
 }
 
 func (s *Server) getIriSnapshotState(state api.SnapshotState) (iri.VolumeSnapshotState, error) {

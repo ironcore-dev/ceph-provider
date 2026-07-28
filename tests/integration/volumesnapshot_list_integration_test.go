@@ -34,17 +34,17 @@ var _ = Describe("List VolumeSnapshot", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		volumeId := createVolumeResp.Volume.Metadata.Id
-		By("ensuring the image has been created in volumes store")
-		image := &api.Image{}
-		Eventually(func() *api.Image {
+		By("ensuring the volume has been created in volumes store")
+		volume := &api.Volume{}
+		Eventually(func() *api.Volume {
 			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", volumeId, 10)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(oMap).To(HaveKey(volumeId))
-			Expect(json.Unmarshal(oMap[volumeId], image)).NotTo(HaveOccurred())
-			return image
+			Expect(json.Unmarshal(oMap[volumeId], volume)).NotTo(HaveOccurred())
+			return volume
 		}).Should(SatisfyAll(
 			HaveField("Metadata.ID", Equal(volumeId)),
-			HaveField("Status.State", Equal(api.ImageStateAvailable)),
+			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 		))
 
 		DeferCleanup(volumeClient.DeleteVolume, &iriv1alpha1.DeleteVolumeRequest{
@@ -154,5 +154,83 @@ var _ = Describe("List VolumeSnapshot", func() {
 			Expect(resp.VolumeSnapshots).To(BeEmpty())
 			Expect(resp.VolumeSnapshots).To(HaveLen(0))
 		})
+	})
+
+	It("should list a volume snapshot whose volume has been deleted", func(ctx SpecContext) {
+		By("creating a volume")
+		createVolumeResp, err := volumeClient.CreateVolume(ctx, &iriv1alpha1.CreateVolumeRequest{
+			Volume: &iriv1alpha1.Volume{
+				Metadata: &metav1alpha1.ObjectMetadata{},
+				Spec: &iriv1alpha1.VolumeSpec{
+					Class: "foo",
+					Resources: &iriv1alpha1.VolumeResources{
+						StorageBytes: 1024 * 1024 * 1024,
+					},
+				},
+			},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		volumeID := createVolumeResp.Volume.Metadata.Id
+
+		Eventually(ctx, func() *api.Volume {
+			volume := &api.Volume{}
+			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", volumeID, 10)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(oMap).To(HaveKey(volumeID))
+			Expect(json.Unmarshal(oMap[volumeID], volume)).To(Succeed())
+			return volume
+		}).Should(HaveField("Status.State", Equal(api.VolumeStateAvailable)))
+
+		By("creating a volume snapshot")
+		createVolumeSnapshotResp, err := volumeClient.CreateVolumeSnapshot(ctx, &iriv1alpha1.CreateVolumeSnapshotRequest{
+			VolumeSnapshot: &iriv1alpha1.VolumeSnapshot{
+				Metadata: &metav1alpha1.ObjectMetadata{},
+				Spec: &iriv1alpha1.VolumeSnapshotSpec{
+					VolumeId: volumeID,
+				},
+			},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		snapshotID := createVolumeSnapshotResp.VolumeSnapshot.Metadata.Id
+		DeferCleanup(volumeClient.DeleteVolumeSnapshot, &iriv1alpha1.DeleteVolumeSnapshotRequest{
+			VolumeSnapshotId: snapshotID,
+		})
+
+		Eventually(ctx, func() *api.Snapshot {
+			snapshot := &api.Snapshot{}
+			oMap, err := ioctx.GetOmapValues(omap.NameSnapshots, "", snapshotID, 10)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(oMap).To(HaveKey(snapshotID))
+			Expect(json.Unmarshal(oMap[snapshotID], snapshot)).To(Succeed())
+			return snapshot
+		}).Should(HaveField("Status.State", Equal(api.SnapshotStateReady)))
+
+		By("deleting the volume")
+		_, err = volumeClient.DeleteVolume(ctx, &iriv1alpha1.DeleteVolumeRequest{
+			VolumeId: volumeID,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(ctx, func() map[string][]byte {
+			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", volumeID, 10)
+			Expect(err).NotTo(HaveOccurred())
+			return oMap
+		}).ShouldNot(HaveKey(volumeID))
+
+		By("listing all volume snapshots")
+		resp, err := volumeClient.ListVolumeSnapshots(ctx, &iriv1alpha1.ListVolumeSnapshotsRequest{})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.VolumeSnapshots).To(ContainElement(SatisfyAll(
+			HaveField("Metadata.Id", Equal(snapshotID)),
+			HaveField("Spec.VolumeId", Equal(volumeID)),
+		)))
+
+		By("listing the volume snapshot by ID")
+		resp, err = volumeClient.ListVolumeSnapshots(ctx, &iriv1alpha1.ListVolumeSnapshotsRequest{
+			Filter: &iriv1alpha1.VolumeSnapshotFilter{
+				Id: snapshotID,
+			},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.VolumeSnapshots).To(ConsistOf(HaveField("Spec.VolumeId", Equal(volumeID))))
 	})
 })
