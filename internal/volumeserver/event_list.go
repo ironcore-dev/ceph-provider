@@ -49,9 +49,7 @@ func (s *Server) filterEvents(log logr.Logger, events []*recorder.Event, filter 
 }
 
 func (s *Server) convertEventToIriEvent(events []*recorder.Event) ([]*irievent.Event, error) {
-	var (
-		res []*irievent.Event
-	)
+	var res []*irievent.Event
 
 	for _, event := range events {
 		metadata, err := api.GetObjectMetadata(event.InvolvedObjectMeta)

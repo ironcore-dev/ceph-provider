@@ -11,5 +11,9 @@ const (
 	BucketManager         = "ceph-bucket-provider"
 	VolumeManager         = "ceph-volume-provider"
 
+	// SourceVolumeIDAnnotation holds the ID of the IRI volume a volume
+	// snapshot was taken from.
+	SourceVolumeIDAnnotation = "ceph-provider.ironcore.dev/source-volume-id"
+
 	MachineArchitectureLabel = "common.ironcore.dev/architecture"
 )
