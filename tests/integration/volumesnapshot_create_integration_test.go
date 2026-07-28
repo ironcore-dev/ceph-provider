@@ -36,17 +36,17 @@ var _ = Describe("Create VolumeSnapshot", func() {
 			VolumeId: createResp.Volume.Metadata.Id,
 		})
 
-		By("ensuring image has been created in volumes store")
-		image := &api.Image{}
-		Eventually(ctx, func() *api.Image {
+		By("ensuring volume has been created in volumes store")
+		volume := &api.Volume{}
+		Eventually(ctx, func() *api.Volume {
 			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", createResp.Volume.Metadata.Id, 10)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(oMap).To(HaveKey(createResp.Volume.Metadata.Id))
-			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], image)).NotTo(HaveOccurred())
-			return image
+			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], volume)).NotTo(HaveOccurred())
+			return volume
 		}).Should(SatisfyAll(
 			HaveField("Metadata.ID", Equal(createResp.Volume.Metadata.Id)),
-			HaveField("Status.State", Equal(api.ImageStateAvailable)),
+			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 		))
 
 		By("ensuring volume is in available state")
@@ -96,7 +96,7 @@ var _ = Describe("Create VolumeSnapshot", func() {
 		))
 
 		By("ensuring volume snapshot is in available state and restore size have been updated")
-		Eventually(func() *iriv1alpha1.VolumeSnapshotStatus {
+		Eventually(func() *iriv1alpha1.VolumeSnapshot {
 			resp, err := volumeClient.ListVolumeSnapshots(ctx, &iriv1alpha1.ListVolumeSnapshotsRequest{
 				Filter: &iriv1alpha1.VolumeSnapshotFilter{
 					Id: snapshotID,
@@ -105,10 +105,11 @@ var _ = Describe("Create VolumeSnapshot", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resp.VolumeSnapshots).NotTo(BeEmpty())
 			Expect(resp.VolumeSnapshots).To(HaveLen(1))
-			return resp.VolumeSnapshots[0].Status
+			return resp.VolumeSnapshots[0]
 		}).Should(SatisfyAll(
-			HaveField("State", Equal(iriv1alpha1.VolumeSnapshotState_VOLUME_SNAPSHOT_READY)),
-			HaveField("Size", Equal(int64(1024*1024*1024))),
+			HaveField("Spec.VolumeId", Equal(createResp.Volume.Metadata.Id)),
+			HaveField("Status.State", Equal(iriv1alpha1.VolumeSnapshotState_VOLUME_SNAPSHOT_READY)),
+			HaveField("Status.Size", Equal(int64(1024*1024*1024))),
 		))
 	})
 })
