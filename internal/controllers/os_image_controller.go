@@ -24,7 +24,6 @@ import (
 	"github.com/ironcore-dev/provider-utils/eventutils/event"
 	"github.com/ironcore-dev/provider-utils/storeutils/store"
 	"k8s.io/client-go/util/workqueue"
-	"k8s.io/utils/ptr"
 )
 
 type OSImageReconcilerOptions struct {
@@ -307,7 +306,7 @@ func (r *OSImageReconciler) reconcileOSImage(ctx context.Context, id string) err
 				},
 			},
 			Spec: api.ImageSpec{
-				RBDName: ptr.To(rbdBaseImageName),
+				RBDName: rbdBaseImageName,
 				Size:    imageSize,
 				WWN:     "", // Base image doesn't need WWN
 				Limits:  api.Limits{},
@@ -356,7 +355,7 @@ func (r *OSImageReconciler) reconcileOSImage(ctx context.Context, id string) err
 				},
 			},
 			Spec: api.SnapshotSpec{
-				RBDName:    ptr.To(ImageSnapshotVersion),
+				RBDName:    ImageSnapshotVersion,
 				ImageRef:   baseImageID,
 				Protection: api.SnapshotProtectionProtected, // Protection needed for cloning
 			},

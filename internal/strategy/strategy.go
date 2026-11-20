@@ -36,6 +36,10 @@ func (i imageStrategy) PrepareForCreate(obj *api.Image) {
 	if obj.Spec.WWN == "" {
 		obj.Spec.WWN = i.WWNGen.Generate()
 	}
+
+	if obj.Spec.RBDName == "" {
+		obj.Spec.RBDName = obj.ID
+	}
 }
 
 var SnapshotStrategy = snapshotStrategy{}
@@ -45,6 +49,10 @@ type snapshotStrategy struct{}
 func (snapshotStrategy) PrepareForCreate(obj *api.Snapshot) {
 	if obj.Status.State == "" {
 		obj.Status = api.SnapshotStatus{State: api.SnapshotStatePending}
+	}
+
+	if obj.Spec.RBDName == "" {
+		obj.Spec.RBDName = obj.ID
 	}
 }
 
