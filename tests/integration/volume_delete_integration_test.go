@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ironcore-dev/ceph-provider/api"
+	"github.com/ironcore-dev/ceph-provider/internal/controllers"
 	"github.com/ironcore-dev/ceph-provider/internal/omap"
 	metav1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/meta/v1alpha1"
 	iriv1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
@@ -47,7 +48,7 @@ var _ = Describe("Delete Volume", func() {
 			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 			HaveField("Status.Access", SatisfyAll(
 				HaveField("Monitors", cephMonitors),
-				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, api.VolumeImageIDPrefix, createResp.Volume.Metadata.Id)),
+				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, controllers.ImageRBDIDPrefix, createResp.Volume.Metadata.Id)),
 				HaveField("User", strings.TrimPrefix(cephClientname, "client.")),
 				HaveField("UserKey", Not(BeEmpty())),
 			)),

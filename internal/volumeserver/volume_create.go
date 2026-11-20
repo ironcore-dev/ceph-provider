@@ -55,23 +55,18 @@ func (s *Server) createOrGetOSImage(ctx context.Context, log logr.Logger, iriVol
 		}
 	}
 
-	// Resolve digest for architecture from image reference, as OS images are architecture-specific.
-	imageDigest, err := imageRef.Digest()
+	repo, err := remote.NewRepository(imageRefName)
 	if err != nil {
-		// If the image reference does not contain a digest, it must be resolved from the repository.
-		repo, err := remote.NewRepository(imageRefName)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create remote image repository: %w", err)
-		}
-		log.V(2).Info("Resolve OCI reference for OS image", "reference", imageRefName, "architecture", imageArch)
-		desc, err := oras.Resolve(ctx, repo, imageRef.Reference, oras.ResolveOptions{
-			TargetPlatform: &ocispec.Platform{OS: "linux", Architecture: imageArch},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve image reference: %w", err)
-		}
-		imageDigest = desc.Digest
+		return nil, fmt.Errorf("failed to create remote image repository: %w", err)
 	}
+	log.V(2).Info("Resolve OCI reference for OS image", "reference", imageRefName, "architecture", imageArch)
+	desc, err := oras.Resolve(ctx, repo, imageRef.Reference, oras.ResolveOptions{
+		TargetPlatform: &ocispec.Platform{OS: "linux", Architecture: imageArch},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve image reference: %w", err)
+	}
+	imageDigest := desc.Digest
 	osImageID := imageDigest.Encoded()
 	imageRef.Reference = imageDigest.String()
 

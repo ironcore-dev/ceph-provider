@@ -19,6 +19,13 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
+const (
+	ImageRBDIDPrefix    = "img_"
+	SnapshotRBDIDPrefix = "snap_"
+
+	ImageSnapshotVersion = "v1"
+)
+
 func removeFinalizer[T apiutils.Object](ctx context.Context, s store.Store[T], obj T, fin string) (T, bool, error) {
 	if !slices.Contains(obj.GetFinalizers(), fin) {
 		return obj, false, nil

@@ -17,7 +17,6 @@ import (
 	"github.com/ironcore-dev/provider-utils/eventutils/event"
 	"github.com/ironcore-dev/provider-utils/storeutils/store"
 	"k8s.io/client-go/util/workqueue"
-	"k8s.io/utils/ptr"
 )
 
 type VolumeReconcilerOptions struct {
@@ -392,7 +391,7 @@ func buildVolumeImage(volume *api.Volume, snapshotSource *string) *api.Image {
 			ID: volume.ID,
 		},
 		Spec: api.ImageSpec{
-			RBDName: ptr.To(ImageRBDIDPrefix + volume.ID),
+			RBDName: ImageRBDIDPrefix + volume.ID,
 			Size:    volume.Spec.Size,
 			Limits:  volume.Spec.Limits,
 			Encryption: api.EncryptionSpec{

@@ -10,6 +10,7 @@ import (
 
 	librbd "github.com/ceph/go-ceph/rbd"
 	"github.com/ironcore-dev/ceph-provider/api"
+	"github.com/ironcore-dev/ceph-provider/internal/controllers"
 	"github.com/ironcore-dev/ceph-provider/internal/omap"
 	metav1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/meta/v1alpha1"
 	iriv1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
@@ -79,7 +80,7 @@ var _ = Describe("Create Volume", func() {
 			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 			HaveField("Status.Access", SatisfyAll(
 				HaveField("Monitors", cephMonitors),
-				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, api.VolumeImageIDPrefix, createResp.Volume.Metadata.Id)),
+				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, controllers.ImageRBDIDPrefix, createResp.Volume.Metadata.Id)),
 				HaveField("User", strings.TrimPrefix(cephClientname, "client.")),
 				HaveField("UserKey", Not(BeEmpty())),
 			)),
@@ -179,7 +180,7 @@ var _ = Describe("Create Volume", func() {
 			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 			HaveField("Status.Access", SatisfyAll(
 				HaveField("Monitors", cephMonitors),
-				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, api.VolumeImageIDPrefix, createResp.Volume.Metadata.Id)),
+				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, controllers.ImageRBDIDPrefix, createResp.Volume.Metadata.Id)),
 				HaveField("User", strings.TrimPrefix(cephClientname, "client.")),
 				HaveField("UserKey", Not(BeEmpty())),
 			)),
@@ -397,7 +398,7 @@ var _ = Describe("Create Volume", func() {
 
 		By("writing data to the source volume")
 		data := []byte("data written to the source volume")
-		srcImg, err := librbd.OpenImage(ioctx, api.VolumeImageIDPrefix+createResp.Volume.Metadata.Id, librbd.NoSnapshot)
+		srcImg, err := librbd.OpenImage(ioctx, controllers.ImageRBDIDPrefix+createResp.Volume.Metadata.Id, librbd.NoSnapshot)
 		Expect(err).NotTo(HaveOccurred())
 		_, err = srcImg.WriteAt(data, 0)
 		Expect(err).NotTo(HaveOccurred())
@@ -493,7 +494,7 @@ var _ = Describe("Create Volume", func() {
 		}).Should(HaveField("State", Equal(iriv1alpha1.VolumeState_VOLUME_AVAILABLE)))
 
 		By("reading the source data from the volume with the passphrase")
-		volImg, err := librbd.OpenImage(ioctx, api.VolumeImageIDPrefix+volCreateResp.Volume.Metadata.Id, librbd.NoSnapshot)
+		volImg, err := librbd.OpenImage(ioctx, controllers.ImageRBDIDPrefix+volCreateResp.Volume.Metadata.Id, librbd.NoSnapshot)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(volImg.EncryptionLoad(librbd.EncryptionOptionsLUKS2{
 			Alg:        librbd.EncryptionAlgorithmAES256,
@@ -509,7 +510,7 @@ var _ = Describe("Create Volume", func() {
 		_, err = volImg.WriteAt(writtenData, 4096)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(volImg.Close()).To(Succeed())
-		reopenedImg, err := librbd.OpenImage(ioctx, api.VolumeImageIDPrefix+volCreateResp.Volume.Metadata.Id, librbd.NoSnapshot)
+		reopenedImg, err := librbd.OpenImage(ioctx, controllers.ImageRBDIDPrefix+volCreateResp.Volume.Metadata.Id, librbd.NoSnapshot)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(reopenedImg.Close)
 		Expect(reopenedImg.EncryptionLoad(librbd.EncryptionOptionsLUKS2{
