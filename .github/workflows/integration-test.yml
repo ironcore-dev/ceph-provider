@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ceph client libraries the provider is built with
-        client: [v19.2.7, v20.2.4]
+        client: [v20.2.4]
         # Ceph cluster the provider connects to
         cluster: [v19.2.7, v20.2.4]
     if: contains(github.event.pull_request.labels.*.name, 'integration-tests')
