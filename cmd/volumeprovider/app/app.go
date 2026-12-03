@@ -17,6 +17,8 @@ import (
 	"github.com/ironcore-dev/ceph-provider/internal/ceph"
 	"github.com/ironcore-dev/ceph-provider/internal/controllers"
 	"github.com/ironcore-dev/ceph-provider/internal/encryption"
+	"github.com/ironcore-dev/ceph-provider/internal/migration"
+	"github.com/ironcore-dev/ceph-provider/internal/migration/legacy"
 	"github.com/ironcore-dev/ceph-provider/internal/omap"
 	"github.com/ironcore-dev/ceph-provider/internal/strategy"
 	"github.com/ironcore-dev/ceph-provider/internal/vcr"
@@ -330,6 +332,45 @@ func Run(ctx context.Context, opts Options) error {
 	)
 	if err != nil {
 		return fmt.Errorf("failed to initialize os image events: %w", err)
+	}
+
+	setupLog.Info("Configuring legacy stores")
+	legacyImageStore, err := omap.New(log, conn, opts.Ceph.Pool, omap.Options[*legacy.Image]{
+		OmapName:     omap.LegacyNameVolumes,
+		NewFunc:      func() *legacy.Image { return &legacy.Image{} },
+		IteratorSize: opts.Ceph.OmapIteratorSize,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to initialize legacy image store: %w", err)
+	}
+
+	legacySnapshotStore, err := omap.New(log, conn, opts.Ceph.Pool, omap.Options[*legacy.Snapshot]{
+		OmapName:     omap.LegacyNameSnapshots,
+		NewFunc:      func() *legacy.Snapshot { return &legacy.Snapshot{} },
+		IteratorSize: opts.Ceph.OmapIteratorSize,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to initialize legacy snapshot store: %w", err)
+	}
+
+	// Migrate legacy (v1) data before starting the reconcilers. The migration
+	// is idempotent, so a restart after a failed migration continues where the
+	// last run stopped.
+	setupLog.Info("Migrating legacy data")
+	migrator, err := migration.NewMigrator(
+		log.WithName("migration"),
+		legacyImageStore,
+		legacySnapshotStore,
+		volumeStore,
+		imageStore,
+		snapshotStore,
+		osImageStore,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to initialize legacy migration: %w", err)
+	}
+	if err := migrator.Run(ctx); err != nil {
+		return fmt.Errorf("failed to migrate legacy data: %w", err)
 	}
 
 	ociRegistry, err := remote.DockerRegistry()
