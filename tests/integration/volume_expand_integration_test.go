@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ironcore-dev/ceph-provider/api"
+	"github.com/ironcore-dev/ceph-provider/internal/controllers"
 	"github.com/ironcore-dev/ceph-provider/internal/omap"
 	metav1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/meta/v1alpha1"
 	iriv1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
@@ -49,18 +50,19 @@ var _ = Describe("Expand Volume", func() {
 			VolumeId: createResp.Volume.Metadata.Id,
 		})
 
-		By("ensuring the correct image has been created inside the ceph cluster")
-		image := &api.Image{}
-		Eventually(func() *api.Image {
+		By("ensuring the correct volume has been created inside the ceph cluster")
+		volume := &api.Volume{}
+		Eventually(func() *api.Volume {
 			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", createResp.Volume.Metadata.Id, 10)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(oMap).To(HaveKey(createResp.Volume.Metadata.Id))
-			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], image)).NotTo(HaveOccurred())
-			return image
+			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], volume)).NotTo(HaveOccurred())
+			return volume
 		}).Should(SatisfyAll(
 			HaveField("Metadata.ID", Equal(createResp.Volume.Metadata.Id)),
 			HaveField("Metadata.Labels", HaveKeyWithValue(api.ClassLabel, "foo")),
-			HaveField("Spec.Image", Equal("")),
+			HaveField("Spec.Source.OSImage", BeNil()),
+			HaveField("Spec.Source.Snapshot", BeNil()),
 			HaveField("Spec.Size", Equal(uint64(1024*1024*1024))),
 			HaveField("Spec.Limits", SatisfyAll(
 				HaveKeyWithValue(api.IOPSBurstDurationLimit, int64(15)),
@@ -72,16 +74,15 @@ var _ = Describe("Expand Volume", func() {
 				HaveKeyWithValue(api.BPSBurstDurationLimit, int64(15)),
 				HaveKeyWithValue(api.IOPSLimit, int64(15000)),
 			)),
-			HaveField("Spec.SnapshotRef", BeNil()),
-			HaveField("Spec.Encryption", BeNil()),
-			HaveField("Status.State", Equal(api.ImageStateAvailable)),
+			HaveField("Spec.VolumeEncryption.Type", Equal(api.VolumeEncryptionType(""))),
+			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 			HaveField("Status.Access", SatisfyAll(
 				HaveField("Monitors", cephMonitors),
-				HaveField("Handle", fmt.Sprintf("%s/%s", cephPoolname, "img_"+createResp.Volume.Metadata.Id)),
+				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, controllers.ImageRBDIDPrefix, createResp.Volume.Metadata.Id)),
 				HaveField("User", strings.TrimPrefix(cephClientname, "client.")),
 				HaveField("UserKey", Not(BeEmpty())),
 			)),
-			HaveField("Status.Encryption", api.EncryptionState("")),
+			HaveField("Status.VolumeEncryption", Equal(api.VolumeEncryptionState(""))),
 		))
 
 		By("ensuring volume is in available state and other state fields have been updated")
@@ -99,14 +100,14 @@ var _ = Describe("Expand Volume", func() {
 			HaveField("Resources.StorageBytes", Equal(resource.NewQuantity(1024*1024*1024, resource.BinarySI).Value())),
 			HaveField("Access", SatisfyAll(
 				HaveField("Driver", "ceph"),
-				HaveField("Handle", image.Spec.WWN),
+				HaveField("Handle", volume.Status.Access.WWN),
 				HaveField("Attributes", SatisfyAll(
-					HaveKeyWithValue("monitors", image.Status.Access.Monitors),
-					HaveKeyWithValue("image", image.Status.Access.Handle),
+					HaveKeyWithValue("monitors", volume.Status.Access.Monitors),
+					HaveKeyWithValue("image", volume.Status.Access.Handle),
 				)),
 				HaveField("SecretData", SatisfyAll(
-					HaveKeyWithValue("userID", []byte(image.Status.Access.User)),
-					HaveKeyWithValue("userKey", []byte(image.Status.Access.UserKey)),
+					HaveKeyWithValue("userID", []byte(volume.Status.Access.User)),
+					HaveKeyWithValue("userKey", []byte(volume.Status.Access.UserKey)),
 				)),
 			)),
 		))
@@ -120,17 +121,18 @@ var _ = Describe("Expand Volume", func() {
 		})
 		Expect(err).NotTo(HaveOccurred())
 
-		By("ensuring image size has been updated inside the ceph cluster after expand")
-		Eventually(func() *api.Image {
+		By("ensuring volume size has been updated inside the ceph cluster after expand")
+		Eventually(func() *api.Volume {
 			oMap, err := ioctx.GetOmapValues(omap.NameVolumes, "", createResp.Volume.Metadata.Id, 10)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(oMap).To(HaveKey(createResp.Volume.Metadata.Id))
-			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], image)).NotTo(HaveOccurred())
-			return image
+			Expect(json.Unmarshal(oMap[createResp.Volume.Metadata.Id], volume)).NotTo(HaveOccurred())
+			return volume
 		}).Should(SatisfyAll(
 			HaveField("Metadata.ID", Equal(createResp.Volume.Metadata.Id)),
 			HaveField("Metadata.Labels", HaveKeyWithValue(api.ClassLabel, "foo")),
-			HaveField("Spec.Image", Equal("")),
+			HaveField("Spec.Source.OSImage", BeNil()),
+			HaveField("Spec.Source.Snapshot", BeNil()),
 			HaveField("Spec.Size", Equal(uint64(2*1024*1024*1024))),
 			HaveField("Spec.Limits", SatisfyAll(
 				HaveKeyWithValue(api.IOPSBurstDurationLimit, int64(15)),
@@ -142,16 +144,15 @@ var _ = Describe("Expand Volume", func() {
 				HaveKeyWithValue(api.BPSBurstDurationLimit, int64(15)),
 				HaveKeyWithValue(api.IOPSLimit, int64(15000)),
 			)),
-			HaveField("Spec.SnapshotRef", BeNil()),
-			HaveField("Spec.Encryption", BeNil()),
-			HaveField("Status.State", Equal(api.ImageStateAvailable)),
+			HaveField("Spec.VolumeEncryption.Type", Equal(api.VolumeEncryptionType(""))),
+			HaveField("Status.State", Equal(api.VolumeStateAvailable)),
 			HaveField("Status.Access", SatisfyAll(
 				HaveField("Monitors", cephMonitors),
-				HaveField("Handle", fmt.Sprintf("%s/%s", cephPoolname, "img_"+createResp.Volume.Metadata.Id)),
+				HaveField("Handle", fmt.Sprintf("%s/%s%s", cephPoolname, controllers.ImageRBDIDPrefix, createResp.Volume.Metadata.Id)),
 				HaveField("User", strings.TrimPrefix(cephClientname, "client.")),
 				HaveField("UserKey", Not(BeEmpty())),
 			)),
-			HaveField("Status.Encryption", api.EncryptionState("")),
+			HaveField("Status.VolumeEncryption", Equal(api.VolumeEncryptionState(""))),
 		))
 
 		By("ensuring volume is in available state and other state fields have been updated")
@@ -169,14 +170,14 @@ var _ = Describe("Expand Volume", func() {
 			HaveField("Resources.StorageBytes", Equal(resource.NewQuantity(2*1024*1024*1024, resource.BinarySI).Value())),
 			HaveField("Access", SatisfyAll(
 				HaveField("Driver", "ceph"),
-				HaveField("Handle", image.Spec.WWN),
+				HaveField("Handle", volume.Status.Access.WWN),
 				HaveField("Attributes", SatisfyAll(
-					HaveKeyWithValue("monitors", image.Status.Access.Monitors),
-					HaveKeyWithValue("image", image.Status.Access.Handle),
+					HaveKeyWithValue("monitors", volume.Status.Access.Monitors),
+					HaveKeyWithValue("image", volume.Status.Access.Handle),
 				)),
 				HaveField("SecretData", SatisfyAll(
-					HaveKeyWithValue("userID", []byte(image.Status.Access.User)),
-					HaveKeyWithValue("userKey", []byte(image.Status.Access.UserKey)),
+					HaveKeyWithValue("userID", []byte(volume.Status.Access.User)),
+					HaveKeyWithValue("userKey", []byte(volume.Status.Access.UserKey)),
 				)),
 			)),
 		))

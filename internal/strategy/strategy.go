@@ -10,12 +10,14 @@ import (
 	"github.com/ironcore-dev/ironcore/iri/common/idgen"
 )
 
-var SnapshotStrategy = snapshotStrategy{}
+var VolumeStrategy = volumeStrategy{}
 
-type snapshotStrategy struct{}
+type volumeStrategy struct{}
 
-func (snapshotStrategy) PrepareForCreate(obj *api.Snapshot) {
-	obj.Status = api.SnapshotStatus{State: api.SnapshotStatePending}
+func (volumeStrategy) PrepareForCreate(obj *api.Volume) {
+	if obj.Status.State == "" {
+		obj.Status = api.VolumeStatus{State: api.VolumeStatePending}
+	}
 }
 
 var ImageStrategy = imageStrategy{
@@ -27,6 +29,39 @@ type imageStrategy struct {
 }
 
 func (i imageStrategy) PrepareForCreate(obj *api.Image) {
-	obj.Spec.WWN = i.WWNGen.Generate()
-	obj.Status = api.ImageStatus{State: api.ImageStatePending}
+	if obj.Status.State == "" {
+		obj.Status = api.ImageStatus{State: api.ImageStatePending}
+	}
+
+	if obj.Spec.WWN == "" {
+		obj.Spec.WWN = i.WWNGen.Generate()
+	}
+
+	if obj.Spec.RBDName == "" {
+		obj.Spec.RBDName = obj.ID
+	}
+}
+
+var SnapshotStrategy = snapshotStrategy{}
+
+type snapshotStrategy struct{}
+
+func (snapshotStrategy) PrepareForCreate(obj *api.Snapshot) {
+	if obj.Status.State == "" {
+		obj.Status = api.SnapshotStatus{State: api.SnapshotStatePending}
+	}
+
+	if obj.Spec.RBDName == "" {
+		obj.Spec.RBDName = obj.ID
+	}
+}
+
+var OSImageStrategy = osImageStrategy{}
+
+type osImageStrategy struct{}
+
+func (osImageStrategy) PrepareForCreate(obj *api.OSImage) {
+	if obj.Status.State == "" {
+		obj.Status = api.OSImageStatus{State: api.OSImageStatePending}
+	}
 }
