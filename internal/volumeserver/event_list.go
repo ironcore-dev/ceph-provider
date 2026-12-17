@@ -5,6 +5,7 @@ package volumeserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/go-logr/logr"
@@ -14,20 +15,47 @@ import (
 	iri "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
 	apiutils "github.com/ironcore-dev/provider-utils/apiutils/api"
 	"github.com/ironcore-dev/provider-utils/eventutils/recorder"
+	"github.com/ironcore-dev/provider-utils/storeutils/store"
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-func (s *Server) filterEvents(log logr.Logger, events []*recorder.Event, filter *iri.EventFilter) []*recorder.Event {
+// filterEvents returns the events matching filter as events of the volumes
+// the images back. The image controller records events against image
+// metadata, which has none of the IRI labels and annotations; those are on the
+// volume. Volume images share the ID of their volume. Events of images without
+// a volume (e.g. OS base images) are dropped, so that every returned event can
+// be converted to an IRI event.
+//
+// The time range is checked before the volume lookup, so that only the events
+// in range need one. The volumepoollet always polls with a time range.
+func (s *Server) filterEvents(ctx context.Context, log logr.Logger, events []*recorder.Event, filter *iri.EventFilter) []*recorder.Event {
 	if filter == nil {
-		return events
+		filter = &iri.EventFilter{}
 	}
 
 	var (
-		res []*recorder.Event
-		sel = labels.SelectorFromSet(filter.LabelSelector)
+		res     []*recorder.Event
+		sel     = labels.SelectorFromSet(filter.LabelSelector)
+		volumes = map[string]*api.Volume{} // nil if the image has no volume
 	)
 	for _, iriEvent := range events {
-		originLabel, err := apiutils.GetLabelsAnnotation(iriEvent.InvolvedObjectMeta, api.LabelsAnnotation)
+		if filter.EventsFromTime > 0 && filter.EventsToTime > 0 {
+			if iriEvent.EventTime < filter.EventsFromTime || iriEvent.EventTime > filter.EventsToTime {
+				continue
+			}
+		}
+
+		id := iriEvent.InvolvedObjectMeta.ID
+		volume, ok := volumes[id]
+		if !ok {
+			volume = s.getEventVolume(ctx, log, id)
+			volumes[id] = volume
+		}
+		if volume == nil {
+			continue
+		}
+
+		originLabel, err := apiutils.GetLabelsAnnotation(volume.Metadata, api.LabelsAnnotation)
 		if err != nil {
 			log.V(1).Info("Failed to get Labels from iriEvent")
 			continue
@@ -37,15 +65,28 @@ func (s *Server) filterEvents(log logr.Logger, events []*recorder.Event, filter 
 			continue
 		}
 
-		if filter.EventsFromTime > 0 && filter.EventsToTime > 0 {
-			if iriEvent.EventTime < filter.EventsFromTime || iriEvent.EventTime > filter.EventsToTime {
-				continue
-			}
-		}
-
-		res = append(res, iriEvent)
+		// The event store returns shared pointers, so don't modify the event.
+		volumeEvent := *iriEvent
+		volumeEvent.InvolvedObjectMeta = volume.Metadata
+		res = append(res, &volumeEvent)
 	}
 	return res
+}
+
+// getEventVolume returns the volume of the image with the given ID, or nil if
+// there is none.
+func (s *Server) getEventVolume(ctx context.Context, log logr.Logger, id string) *api.Volume {
+	volume, err := s.volumeStore.Get(ctx, id)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			log.V(1).Info("Failed to get volume of event", "id", id, "error", err.Error())
+		}
+		return nil
+	}
+	if !api.IsObjectManagedBy(volume, api.VolumeManager) {
+		return nil
+	}
+	return volume
 }
 
 func (s *Server) convertEventToIriEvent(events []*recorder.Event) ([]*irievent.Event, error) {
@@ -74,7 +115,7 @@ func (s *Server) ListEvents(ctx context.Context, req *iri.ListEventsRequest) (*i
 	log := s.loggerFrom(ctx)
 
 	events := s.volumeEventStore.ListEvents()
-	filteredEvents := s.filterEvents(log, events, req.Filter)
+	filteredEvents := s.filterEvents(ctx, log, events, req.Filter)
 	iriEvents, err := s.convertEventToIriEvent(filteredEvents)
 	if err != nil {
 		return nil, utils.ConvertInternalErrorToGRPC(err)
