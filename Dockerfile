@@ -1,5 +1,5 @@
 # Go toolchain with the Ceph client libraries go-ceph links against
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS ceph-dev
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS ceph-dev
 
 # Ceph release tag of the client libraries the provider is built and tested with.
 # go-ceph v0.41.0 requires Ceph Squid >= 19.2.4 or Tentacle >= 20.2.1
@@ -15,7 +15,7 @@ EOF
 RUN apt-get update && apt-get install -y libcephfs-dev librbd-dev librados-dev libc-bin
 
 # Build the manager binary
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS builder
 
 WORKDIR /workspace
 # Copy the Go Modules manifests
@@ -100,7 +100,7 @@ ENTRYPOINT ["/manager"]
 
 
 # Since we're leveraging apt to pull in dependencies, we use `gcr.io/distroless/base` because it includes glibc.
-FROM gcr.io/distroless/base-debian13:latest@sha256:c2a088eab6618548f6f9077d9db72fe5a8ddc4829e20c7d4a93d1e1bd3105cec AS distroless-base
+FROM gcr.io/distroless/base-debian13:latest@sha256:923cd61432dc06a56a66d41059814c462411d341c2e5aec92f3f281667a6dd69 AS distroless-base
 
 # The distroless amd64 image has a target triplet of x86_64
 FROM distroless-base AS distroless-amd64
