@@ -26,7 +26,8 @@ type Server struct {
 	iri.UnimplementedVolumeRuntimeServer
 	idGen idgen.IDGen
 
-	imageStore       store.Store[*api.Image]
+	volumeStore      store.Store[*api.Volume]
+	osImageStore     store.Store[*api.OSImage]
 	snapshotStore    store.Store[*api.Snapshot]
 	volumeEventStore recorder.EventStore
 
@@ -60,19 +61,21 @@ func setOptionsDefaults(o *Options) {
 
 var _ iri.VolumeRuntimeServer = (*Server)(nil)
 
-func New(imageStore store.Store[*api.Image],
+func New(
+	volumeStore store.Store[*api.Volume],
+	osImageStore store.Store[*api.OSImage],
 	snapshotStore store.Store[*api.Snapshot],
 	volumeClassRegistry VolumeClassRegistry,
 	keyEncryption encryption.Encryptor,
 	cephCommandClient ceph.Command,
 	opts Options,
 ) (*Server, error) {
-
 	setOptionsDefaults(&opts)
 
 	return &Server{
 		idGen:            opts.IDGen,
-		imageStore:       imageStore,
+		volumeStore:      volumeStore,
+		osImageStore:     osImageStore,
 		snapshotStore:    snapshotStore,
 		volumeEventStore: opts.VolumeEventStore,
 		volumeClasses:    volumeClassRegistry,
