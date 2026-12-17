@@ -294,15 +294,15 @@ func (s *Store[E]) Update(ctx context.Context, obj E) (E, error) {
 		return utils.Zero[E](), err
 	}
 
+	if oldObj.GetResourceVersion() != obj.GetResourceVersion() {
+		return utils.Zero[E](), fmt.Errorf("failed to update object: %w", ErrResourceVersionNotLatest)
+	}
+
 	if obj.GetDeletedAt() != nil && len(obj.GetFinalizers()) == 0 {
 		if err := s.delete(ioCtx, obj.GetID()); err != nil {
 			return utils.Zero[E](), fmt.Errorf("failed to delete object metadata: %w", err)
 		}
 		return obj, nil
-	}
-
-	if oldObj.GetResourceVersion() != obj.GetResourceVersion() {
-		return utils.Zero[E](), fmt.Errorf("failed to update object: %w", ErrResourceVersionNotLatest)
 	}
 	obj.IncrementResourceVersion()
 
