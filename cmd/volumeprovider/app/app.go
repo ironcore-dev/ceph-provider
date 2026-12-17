@@ -414,6 +414,7 @@ func Run(ctx context.Context, opts Options) error {
 		imageEvents,
 		snapshotEvents,
 		encryptor,
+		volumeEventStore,
 		controllers.ImageReconcilerOptions{
 			Monitors:            opts.Ceph.Monitors,
 			Client:              opts.Ceph.Client,

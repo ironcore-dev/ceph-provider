@@ -20,7 +20,9 @@ import (
 	"github.com/ironcore-dev/ceph-provider/internal/encryption"
 	"github.com/ironcore-dev/ceph-provider/internal/round"
 	"github.com/ironcore-dev/provider-utils/eventutils/event"
+	"github.com/ironcore-dev/provider-utils/eventutils/recorder"
 	"github.com/ironcore-dev/provider-utils/storeutils/store"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/util/workqueue"
 )
 
@@ -45,6 +47,7 @@ func NewImageReconciler(
 	imageEvents event.Source[*api.Image],
 	snapshotEvents event.Source[*api.Snapshot],
 	keyEncryption encryption.Encryptor,
+	eventRecorder recorder.EventRecorder,
 	opts ImageReconcilerOptions,
 ) (*ImageReconciler, error) {
 	if conn == nil {
@@ -69,6 +72,10 @@ func NewImageReconciler(
 
 	if keyEncryption == nil {
 		return nil, fmt.Errorf("must specify key encryption")
+	}
+
+	if eventRecorder == nil {
+		return nil, fmt.Errorf("must specify event recorder")
 	}
 
 	if opts.Pool == "" {
@@ -97,6 +104,7 @@ func NewImageReconciler(
 		queue:               workqueue.NewTypedRateLimitingQueue[string](workqueue.DefaultTypedControllerRateLimiter[string]()),
 		imageStore:          imageStore,
 		snapshotStore:       snapshotStore,
+		eventRecorder:       eventRecorder,
 		imageEvents:         imageEvents,
 		snapshotEvents:      snapshotEvents,
 		monitors:            opts.Monitors,
@@ -116,6 +124,9 @@ type ImageReconciler struct {
 
 	imageStore    store.Store[*api.Image]
 	snapshotStore store.Store[*api.Snapshot]
+	// eventRecorder records events about images. The volume server reports
+	// them over IRI as events of the volumes the images back.
+	eventRecorder recorder.EventRecorder
 
 	imageEvents    event.Source[*api.Image]
 	snapshotEvents event.Source[*api.Snapshot]
@@ -321,12 +332,14 @@ func (r *ImageReconciler) reconcileImage(ctx context.Context, id string) error {
 			Alg:        librbd.EncryptionAlgorithmAES256,
 			Passphrase: passphrase,
 		}); err != nil {
+			r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "ConfigureEncryptionFailed", "ConfigureEncryption", "Failed to configure encryption header: %s", err)
 			return fmt.Errorf("failed to set encryption format: %w", err)
 		}
 		image.Status.Encryption = api.EncryptionStateHeaderSet
 		if _, err = r.imageStore.Update(ctx, image); err != nil {
 			return fmt.Errorf("failed to update image metadata: %w", err)
 		}
+		r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeNormal, "ConfigureEncryptionSucceeded", "ConfigureEncryption", "Encryption header configured")
 		return nil
 	}
 
@@ -338,12 +351,14 @@ func (r *ImageReconciler) reconcileImage(ctx context.Context, id string) error {
 	if currentSize != newSize {
 		log.Info("Resizing RBD image", "currentSize", currentSize, "newSize", newSize)
 		if err := rbdImage.Resize(newSize); err != nil {
+			r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "UpdateImageSizeFailed", "ResizeImage", "Failed to resize image: %s", err)
 			return fmt.Errorf("failed to resize RBD image: %w", err)
 		}
 		image.Status.Size = newSize
 		if _, err := r.imageStore.Update(ctx, image); err != nil {
 			return fmt.Errorf("failed to update image status after resize: %w", err)
 		}
+		r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeNormal, "UpdatedImageSizeSucceeded", "ResizeImage", "Updated image size. requestedSize: %d currentSize: %d", newSize, currentSize)
 		return nil
 	}
 
@@ -358,15 +373,24 @@ func (r *ImageReconciler) reconcileImage(ctx context.Context, id string) error {
 		}
 	}
 
+	var setLimits []string
 	for limit, value := range image.Spec.Limits {
 		metaKey := fmt.Sprintf("%s%s", LimitMetadataPrefix, limit)
 		metaVal := strconv.FormatInt(value, 10)
 
 		if actualVal, ok := metadata[metaKey]; !ok || actualVal != metaVal {
 			if err := rbdImage.SetMetadata(metaKey, metaVal); err != nil {
+				r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "SetImageLimitFailed", "SetImageLimits", "Failed to set image limit: %s", err)
 				return fmt.Errorf("failed to set limit (%s): %w", metaKey, err)
 			}
+			setLimits = append(setLimits, fmt.Sprintf("%s=%s", limit, metaVal))
 		}
+	}
+	if len(setLimits) > 0 {
+		// Record one event for all limits written in this reconcile instead of one
+		// per limit, so a new volume doesn't flood the bounded event store.
+		slices.Sort(setLimits)
+		r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeNormal, "SetImageLimitSucceeded", "SetImageLimits", "Image limits set: %s", strings.Join(setLimits, ", "))
 	}
 
 	// TODO: Think about caching the ceph auth key instead of re-fetching it on every reconcile loop.
@@ -413,11 +437,13 @@ func (r *ImageReconciler) createImage(ctx context.Context, ioCtx *rados.IOContex
 	if image.Spec.SnapshotSource == nil {
 		if err := librbd.CreateImage(ioCtx, rbdImageName, round.OffBytes(image.Spec.Size), options); err != nil {
 			if !errors.Is(err, librbd.ErrExist) {
+				r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "EmptyImageCreationFailed", "CreateImage", "Empty image creation failed: %s", err)
 				return false, fmt.Errorf("failed to create RBD image: %w", err)
 			}
 			log.V(1).Info("RBD image already exists")
 		} else {
 			log.Info("Created RBD image")
+			r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeNormal, "EmptyImageCreationSucceeded", "CreateImage", "Created empty image. bytes: %d", image.Spec.Size)
 		}
 		return true, nil
 	}
@@ -436,6 +462,7 @@ func (r *ImageReconciler) createImage(ctx context.Context, ioCtx *rados.IOContex
 	}
 
 	if snapshot.Status.Size > image.Spec.Size {
+		r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "ImageSizeIsSmallerThanSnapshotSize", "CreateImageFromSnapshot", "image %s size is smaller than snapshot size: %d < %d", image.ID, image.Spec.Size, snapshot.Status.Size)
 		return false, fmt.Errorf("image size is smaller than source snapshot size: (%d < %d)", image.Spec.Size, snapshot.Status.Size)
 	}
 
@@ -469,11 +496,13 @@ func (r *ImageReconciler) createImage(ctx context.Context, ioCtx *rados.IOContex
 	rbdSnapshotName := api.RBDSnapshotName(snapshot)
 	if err := librbd.CloneImage(ioCtx, rbdParentImageName, rbdSnapshotName, ioCtx, rbdImageName, options); err != nil {
 		if !errors.Is(err, librbd.ErrExist) {
+			r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeWarning, "CreateImageFromSnapshotFailed", "CreateImageFromSnapshot", "Failed to clone rbd image: %s", err)
 			return false, fmt.Errorf("failed to clone RBD image: %w", err)
 		}
 		log.V(1).Info("RBD clone already exists", "snapshotId", snapshot.ID)
 	} else {
 		log.Info("Cloned RBD image from snapshot", "snapshotId", snapshot.ID)
+		r.eventRecorder.Eventf(image.Metadata, corev1.EventTypeNormal, "CreateImageFromSnapshotSucceeded", "CreateImageFromSnapshot", "Created image from snapshot. bytes: %d", image.Spec.Size)
 	}
 
 	return true, nil
