@@ -94,20 +94,20 @@ func NewImageReconciler(
 	}
 
 	return &ImageReconciler{
-		log:                 log,
-		conn:                conn,
-		queue:               workqueue.NewTypedRateLimitingQueue[string](workqueue.DefaultTypedControllerRateLimiter[string]()),
-		imageStore:          imageStore,
-		snapshotStore:       snapshotStore,
-		eventRecorder:       eventRecorder,
-		imageEvents:         imageEvents,
-		snapshotEvents:      snapshotEvents,
-		monitors:            opts.Monitors,
-		client:              opts.Client,
-		pool:                opts.Pool,
-		keyEncryption:       keyEncryption,
+		log:            log,
+		conn:           conn,
+		queue:          workqueue.NewTypedRateLimitingQueue[string](workqueue.DefaultTypedControllerRateLimiter[string]()),
+		imageStore:     imageStore,
+		snapshotStore:  snapshotStore,
+		eventRecorder:  eventRecorder,
+		imageEvents:    imageEvents,
+		snapshotEvents: snapshotEvents,
+		monitors:       opts.Monitors,
+		client:         opts.Client,
+		pool:           opts.Pool,
+		keyEncryption:  keyEncryption,
 
-		workerSize:     opts.WorkerSize,
+		workerSize: opts.WorkerSize,
 	}, nil
 }
 
