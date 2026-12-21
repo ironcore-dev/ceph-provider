@@ -23,8 +23,6 @@ import (
 	"github.com/ironcore-dev/ceph-provider/internal/strategy"
 	"github.com/ironcore-dev/ceph-provider/internal/vcr"
 	"github.com/ironcore-dev/ceph-provider/internal/volumeserver"
-	"github.com/ironcore-dev/ironcore-image/oci/remote"
-	"github.com/ironcore-dev/ironcore-net/utils/migration"
 	iriv1alpha1 "github.com/ironcore-dev/ironcore/iri/apis/volume/v1alpha1"
 	"github.com/ironcore-dev/provider-utils/eventutils/event"
 	eventrecorder "github.com/ironcore-dev/provider-utils/eventutils/recorder"
@@ -372,11 +370,6 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if err := migrator.Run(ctx); err != nil {
 		return fmt.Errorf("failed to migrate legacy data: %w", err)
-	}
-
-	ociRegistry, err := remote.DockerRegistry()
-	if err != nil {
-		return fmt.Errorf("failed to initialize OCI registry: %w", err)
 	}
 
 	volumeReconciler, err := controllers.NewVolumeReconciler(

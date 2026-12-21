@@ -287,7 +287,7 @@ func (r *OSImageReconciler) reconcileOSImage(ctx context.Context, id string) err
 				},
 			},
 			Spec: api.ImageSpec{
-				RBDName: rbdBaseImageName,
+				RBDName: SnapshotRBDIDPrefix + image.digest,
 				Size:    imageSize,
 				WWN:     "", // Base image doesn't need WWN
 				Limits:  api.Limits{},
